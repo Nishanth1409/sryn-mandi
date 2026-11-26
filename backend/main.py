@@ -819,7 +819,7 @@ async def _load_prices(days: int, states: list[str], force: bool = False) -> Pri
 
     # The date-wise AGMARKNET report is the automatic source. data.gov.in is
     # refused from this network, and the long report needs a captcha.
-    if force or _live_refresh_due():
+    if force or _live_refresh_due() or archive.is_stale():
         try:
             fetched = await asyncio.wait_for(_ingest_live_prices(states), timeout=28.0)
             _note_live_pull(ok=fetched > 0 or not archive.is_stale())

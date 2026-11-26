@@ -1,0 +1,49 @@
+name: Official rates sync
+
+on:
+  schedule:
+    # UTC — four pings/day (Hobby Vercel cron is only once daily).
+    - cron: "30 2,8,14,20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  warm-api:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger production ingest
+        run: >
+          curl -fsS --max-time 120
+          "https://sryn-mandi.vercel.app/api/prices?days=400&scope=karnataka&refresh=true"
+          -o /tmp/prices.json
+
+  update-seed:
+    runs-on: ubuntu-latest
+    needs: warm-api
+    if: ${{ secrets.AGMARKNET_REPORT_TICKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install API deps
+        run: python -m pip install -r backend/requirements.txt
+      - name: Pull official rows and rewrite seed
+        env:
+          AGMARKNET_REPORT_TICKET: ${{ secrets.AGMARKNET_REPORT_TICKET }}
+          AGMARKNET_TICKET_EXPIRES: ${{ secrets.AGMARKNET_TICKET_EXPIRES }}
+          AGMARKNET_TICKET_REMAINING: ${{ secrets.AGMARKNET_TICKET_REMAINING }}
+        run: python scripts/ci_refresh_archive.py
+      - name: Commit seed when changed
+        run: |
+          if git diff --quiet -- backend/data/market_archive.seed.json; then
+            echo "Seed unchanged."
+            exit 0
+          fi
+          git config user.name "Nishanth K R"
+          git config user.email "nishanthkr1409@gmail.com"
+          git add backend/data/market_archive.seed.json
+          git commit -m "Refresh official arecanut archive from scheduled sync."
+          git push

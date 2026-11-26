@@ -125,8 +125,8 @@ export default function App() {
     }
 
     void boot()
-    // Poll often enough to pick up the next official day without a manual sync.
-    const id = window.setInterval(() => void load(false), REFRESH_MS)
+    // Background pulls must hit refresh=true so serverless ingest runs (not just cache).
+    const id = window.setInterval(() => void load(true), REFRESH_MS)
     return () => {
       cancelled = true
       window.clearInterval(id)

@@ -87,32 +87,46 @@ def _clean(row: dict[str, Any]) -> dict[str, Any] | None:
     return cleaned
 
 
+def _rows_from_file(path: Path) -> dict[str, dict[str, Any]]:
+    loaded: dict[str, dict[str, Any]] = {}
+    try:
+        if not path.exists():
+            return loaded
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        stored = payload.get("rows")
+        if not isinstance(stored, list):
+            return loaded
+        for row in stored:
+            if not isinstance(row, dict):
+                continue
+            cleaned = _clean(row)
+            signature = row_key(row) if cleaned else None
+            if cleaned and signature:
+                loaded[signature] = cleaned
+    except (OSError, ValueError):
+        return {}
+    return loaded
+
+
 def _load_locked() -> dict[str, dict[str, Any]]:
     global _rows
     if _rows is not None:
         return _rows
-    loaded: dict[str, dict[str, Any]] = {}
-    try:
-        if ARCHIVE_PATH.exists():
-            payload = json.loads(ARCHIVE_PATH.read_text(encoding="utf-8"))
-            stored = payload.get("rows")
-            if isinstance(stored, list):
-                for row in stored:
-                    if not isinstance(row, dict):
-                        continue
-                    cleaned = _clean(row)
-                    signature = row_key(row) if cleaned else None
-                    if cleaned and signature:
-                        loaded[signature] = cleaned
-    except (OSError, ValueError):
-        loaded = {}
-    if not loaded:
-        loaded = _load_seed_locked()
-        if loaded:
-            _rows = _prune_locked(loaded)
-            _save_locked(_rows)
-    else:
-        _rows = loaded
+
+    # Bundled seed is the floor; runtime storage overlays newer official lots.
+    seed = _load_seed_locked()
+    runtime = _rows_from_file(ARCHIVE_PATH)
+    merged: dict[str, dict[str, Any]] = {**seed, **runtime}
+    if not merged:
+        _rows = {}
+        return _rows
+
+    _rows = _prune_locked(merged)
+    if os.environ.get("VERCEL"):
+        # Keep /tmp hot so warm instances share the newest merged archive.
+        _save_locked(_rows)
+    elif not runtime and seed:
+        _save_locked(_rows)
     return _rows
 
 
